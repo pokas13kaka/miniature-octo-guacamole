@@ -1,0 +1,189 @@
+diff --git a/app/src/main/java/br/com/saimo/tv/EscolhaActivity.kt b/app/src/main/java/br/com/saimo/tv/EscolhaActivity.kt
+index eeb8a44..5c36d30 100644
+--- a/app/src/main/java/br/com/saimo/tv/EscolhaActivity.kt
++++ b/app/src/main/java/br/com/saimo/tv/EscolhaActivity.kt
+@@ -78,6 +78,7 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
+         filas.adapter = adaptador
+         filas.setItemViewCacheSize(4)
+         cabecalhoPadrao()
++        montarAtalhos()
+ 
+         // A abertura entra antes de tudo e a tela carrega por baixo dela.
+         if (Abertura.deveMostrar(intent, savedInstanceState)) {
+@@ -305,6 +306,8 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
+     private fun focarPrimeiro(tentativas: Int = 10) {
+         filas.scrollToPosition(0)
+         filas.post {
++            if (!vazioVisivel() && findViewById<android.view.ViewGroup>(R.id.inicioAtalhos)
++                    .getChildAt(0)?.requestFocus() == true) return@post
+             val fileira = filas.findViewHolderForAdapterPosition(0)?.itemView
+             val capas = fileira?.findViewById<RecyclerView>(R.id.filaCapas)
+             if (capas?.getChildAt(0)?.requestFocus() == true) return@post
+@@ -316,6 +319,38 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
+         }
+     }
+ 
++    // MARK: - Atalhos
++
++    /** Os quatro cartões grandes: TV, filmes, séries e favoritos. */
++    private fun montarAtalhos() {
++        val area = findViewById<LinearLayout>(R.id.inicioAtalhos)
++        val d = resources.displayMetrics.density
++        area.removeAllViews()
++        fun cartao(texto: String, aoClicar: () -> Unit) = TextView(this).apply {
++            text = texto
++            gravity = android.view.Gravity.CENTER
++            textSize = 17f
++            setTextColor(ContextCompat.getColor(this@EscolhaActivity, R.color.text_primary))
++            setBackgroundResource(R.drawable.bg_atalho)
++            isFocusable = true
++            isClickable = true
++            setOnClickListener { aoClicar() }
++            setOnFocusChangeListener { v, foco ->
++                val escala = if (foco) 1.05f else 1f
++                v.animate().scaleX(escala).scaleY(escala).setDuration(120).start()
++            }
++            area.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
++                .apply { marginEnd = (12 * d).toInt() })
++        }
++        val canais = MinhasListas.somar(Remote.channels, false).size
++        cartao("📺\nTV ao vivo" + if (canais > 0) "\n$canais canais" else "") { abrirAoVivo() }
++        cartao("🎬\nFilmes") { startActivity(GradeActivity.intent(this, GradeActivity.FILMES)) }
++        cartao("💻\nSéries") { startActivity(GradeActivity.intent(this, GradeActivity.SERIES)) }
++        cartao("⭐\nFavoritos\n${VodFavoritos.lista(this).size}") {
++            startActivity(GradeActivity.intent(this, GradeActivity.FAVORITOS))
++        }
++    }
++
+     // MARK: - Fileiras
+ 
+     private var primeiraVez = true
+@@ -361,6 +396,8 @@ class EscolhaActivity : TelaComMenu(), Connect.Listener {
+         // primeira capa; depois disso, fica onde a pessoa deixou.
+         val devolver = primeiraVez || (filas.hasFocus() && System.currentTimeMillis() - abertaEm < 8_000)
+         adaptador.trocar(lista)
++        // Atualiza as contagens sem roubar o foco de quem está nos cartões.
++        if (!findViewById<View>(R.id.inicioAtalhos).hasFocus()) montarAtalhos()
+         if (devolver) {
+             primeiraVez = false
+             filas.post { focarPrimeiro() }
+diff --git a/app/src/main/java/br/com/saimo/tv/MenuGlobal.kt b/app/src/main/java/br/com/saimo/tv/MenuGlobal.kt
+index e01a33a..8a94111 100644
+--- a/app/src/main/java/br/com/saimo/tv/MenuGlobal.kt
++++ b/app/src/main/java/br/com/saimo/tv/MenuGlobal.kt
+@@ -41,7 +41,7 @@ object MenuGlobal {
+         val k = TamanhoDaTela.escalas[TamanhoDaTela.nivel(tela)].coerceAtLeast(1f)
+         val ampliado = k > 1f
+         // Tema que põe o menu em outro lugar (embaixo, dos lados, solto num canto).
+-        val lugar = br.com.saimo.tv.tema.LugarDoMenu.de(tela)
++        val lugar = br.com.saimo.tv.tema.LugarDoMenu.deOuLateral(tela)
+         val emPe = lugar?.vertical == true
+         val t = k * (lugar?.escala ?: 1f)
+         val barra = LinearLayout(tela).apply {
+@@ -200,7 +200,7 @@ object MenuGlobal {
+     }
+ 
+     /** A beirada em que o menu está: "topo" (a de sempre), "baixo", "esquerda" ou "direita". */
+-    fun beirada(c: android.content.Context): String = br.com.saimo.tv.tema.LugarDoMenu.de(c)?.beirada ?: "topo"
++    fun beirada(c: android.content.Context): String = br.com.saimo.tv.tema.LugarDoMenu.deOuLateral(c).beirada
+ 
+     /**
+      * Da ponta do conteúdo para o menu do lado: foca a aba mais próxima de [de].
+@@ -440,7 +440,7 @@ abstract class TelaComMenu : AppCompatActivity() {
+         // No celular, no lugar do menu de TV: um cabeçalho com voltar (e as barras do sistema respeitadas).
+         val barra = if (celular) cabecalhoDoCelular(raiz) else MenuGlobal.criar(this, aba, { aoFocarMenu() }, aoMenuInicio)
+         barraMenu = if (celular) null else barra
+-        val lugar = if (celular) null else br.com.saimo.tv.tema.LugarDoMenu.de(this)
++        val lugar = if (celular) null else br.com.saimo.tv.tema.LugarDoMenu.deOuLateral(this)
+         if (lugar == null) raiz.addView(barra)
+         // O conteúdo e, por cima, o estado vazio (escondido até alguém pedir).
+         val moldura = android.widget.FrameLayout(this)
+diff --git a/app/src/main/java/br/com/saimo/tv/tema/LugarDoMenu.kt b/app/src/main/java/br/com/saimo/tv/tema/LugarDoMenu.kt
+index 28f3b9e..7c85949 100644
+--- a/app/src/main/java/br/com/saimo/tv/tema/LugarDoMenu.kt
++++ b/app/src/main/java/br/com/saimo/tv/tema/LugarDoMenu.kt
+@@ -63,6 +63,12 @@ class LugarDoMenu private constructor(d: Map<String, Any?>, private val densidad
+     }
+ 
+     companion object {
++        /** Menu lateral padrão das telas, quando o tema não pede outro lugar. */
++        fun deOuLateral(c: Context): LugarDoMenu = de(c) ?: LugarDoMenu(mapOf(
++            "beirada" to "esquerda", "eixo" to "vertical", "flutuante" to false,
++            "alinhamento" to "centro", "estilo" to "", "escala" to 1.0,
++            "espacamento" to 4.0, "fundo" to "#322F40"), c.resources.displayMetrics.density)
++
+         fun de(c: Context): LugarDoMenu? = Temas.resolvido(c, "inicio")?.disposicao?.let { LugarDoMenu(it, c.resources.displayMetrics.density) }
+ 
+         internal fun orientacao(angulo: Double): GradientDrawable.Orientation = when ((((angulo % 360) + 382.5) % 360 / 45).toInt()) {
+diff --git a/app/src/main/res/drawable/bg_atalho.xml b/app/src/main/res/drawable/bg_atalho.xml
+new file mode 100644
+index 0000000..8d347a8
+--- /dev/null
++++ b/app/src/main/res/drawable/bg_atalho.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<selector xmlns:android="http://schemas.android.com/apk/res/android">
++    <item android:state_focused="true">
++        <shape><solid android:color="#B34E4570" /><stroke android:width="3dp" android:color="#C4B5FD" /><corners android:radius="14dp" /></shape>
++    </item>
++    <item>
++        <shape><solid android:color="#993A374A" /><stroke android:width="1dp" android:color="#33FFFFFF" /><corners android:radius="14dp" /></shape>
++    </item>
++</selector>
+diff --git a/app/src/main/res/layout/activity_escolha.xml b/app/src/main/res/layout/activity_escolha.xml
+index bfc6fc6..571fdaf 100644
+--- a/app/src/main/res/layout/activity_escolha.xml
++++ b/app/src/main/res/layout/activity_escolha.xml
+@@ -38,8 +38,8 @@
+         <!-- O destaque: o que está focado agora. -->
+         <LinearLayout
+             android:id="@+id/inicioDestaque"
+-            android:layout_width="620dp"
+-            android:layout_height="150dp"
++            android:layout_width="520dp"
++            android:layout_height="130dp"
+             android:layout_marginStart="56dp"
+             android:layout_marginTop="4dp"
+             android:orientation="vertical">
+@@ -73,6 +73,16 @@
+                 android:textSize="16sp" />
+         </LinearLayout>
+ 
++        <LinearLayout
++            android:id="@+id/inicioAtalhos"
++            android:layout_width="match_parent"
++            android:layout_height="132dp"
++            android:clipChildren="false"
++            android:orientation="horizontal"
++            android:paddingStart="30dp"
++            android:paddingEnd="30dp"
++            android:paddingBottom="12dp" />
++
+         <br.com.saimo.tv.ListaSemFuga
+             android:id="@+id/inicioFilas"
+             android:layout_width="match_parent"
+diff --git a/app/src/main/res/values/colors.xml b/app/src/main/res/values/colors.xml
+index a3562a4..8365d90 100644
+--- a/app/src/main/res/values/colors.xml
++++ b/app/src/main/res/values/colors.xml
+@@ -2,14 +2,14 @@
+ <!-- Paleta tirada do próprio ícone: fundo quase preto, ciano como único
+      destaque. Uma cor de acento só é o que mantém a tela calma numa TV. -->
+ <resources>
+-    <color name="surface">#0B0E14</color>
+-    <color name="surface_card">#D90B0E14</color>
+-    <color name="surface_panel">#F00B0E14</color>
++    <color name="surface">#24222F</color>
++    <color name="surface_card">#D93A374A</color>
++    <color name="surface_panel">#F02C2A38</color>
+     <color name="surface_raised">#14FFFFFF</color>
+ 
+-    <color name="accent">#4FE3D0</color>
+-    <color name="accent_dim">#334FE3D0</color>
+-    <color name="accent_edge">#664FE3D0</color>
++    <color name="accent">#A78BFA</color>
++    <color name="accent_dim">#33A78BFA</color>
++    <color name="accent_edge">#66A78BFA</color>
+ 
+     <color name="text_primary">#FFFFFFFF</color>
+     <color name="text_secondary">#A8B4C0</color>
